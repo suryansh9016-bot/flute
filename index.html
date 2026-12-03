@@ -614,6 +614,17 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const audio=$('#audio');
 
+/* ---------- v2.7 (2026-12-03, Diagnostics-driven) ----------
+   Diagnostics proved: search & RDAMVM radio work, but the native
+   ANDROID /player payload gets HTTP 400 / LOGIN_REQUIRED, Piped
+   "UP" was a lie (ping OK, /streams HTTP 500), and Invidious
+   streams 403 in ExoPlayer (code 2004, mismatched/IP-locked URL).
+   Fixes: ANDROID_VR 1.60.19 exact Oculus payload first + TVHTML5
+   embedded fallback, ANDROID dropped from the player ladder; ExoPlayer
+   sends the exact UA that fetched the stream; Invidious proxied
+   (local=true) URLs first; Piped instances that 500 on /streams are
+   blacklisted for the session; Piped/Invidious UP now requires a real
+   /streams probe, not a ping. ---------- */
 /* ---------- Piped instances (verified 2026-12-02 from this machine) ----------
    1. api.piped.private.coffee — search OK, trending OK, streams OK (itag 18 fallback)
    2. pipedapi.ducks.party     — search OK, streams OK (itag 18 fallback)
@@ -637,7 +648,14 @@ const safeLS={
 let storageOK=true;try{localStorage.setItem('__flute_test__','1');localStorage.removeItem('__flute_test__');}catch(e){storageOK=false;}
 let preferredApi=safeLS.get('flute.instance')||INSTANCES[0].api;
 let workingApi=preferredApi, workingName=INSTANCES[0].name;
+/* v2.7: a Piped instance that returns HTTP 500 on /streams is dead for
+   this session — blacklist it so Flute stops retrying it on every song. */
+const pipedBlacklist=new Set();
+function blacklistPiped(name,reason){
+  if(!pipedBlacklist.has(name)){pipedBlacklist.add(name);diag('Piped '+name+' blacklisted for this session ('+reason+')');}
+}
 const orderedInstances=()=>{const p=INSTANCES.find(i=>i.api===preferredApi);return p?[p,...INSTANCES.filter(i=>i!==p)]:INSTANCES.slice();};
+const liveInstances=()=>orderedInstances().filter(i=>!pipedBlacklist.has(i.name));
 
 /* ---------- v2.2: per-backend connection status (the "server not connect" fix) ----------
    ROOT CAUSE (verified 2026-12-03): the header label only tracked Piped.
@@ -730,17 +748,23 @@ async function fetchJSON(url,timeoutMs,retries){
 let lastNetErrors=[];
 async function piped(path){
   lastNetErrors=[];
+  if(!liveInstances().length)throw new Error('Piped failed — all instances blacklisted this session (HTTP 500 on /streams)');
   const ctrls=[];
-  const attempts=orderedInstances().map(inst=>{
+  const attempts=liveInstances().map(inst=>{
     const c=new AbortController();ctrls.push(c);
     const t0=Date.now();
     return fetchJSON(inst.api+path,20000).then(data=>{
       ctrls.forEach(x=>{try{x.abort();}catch(e){}});
       workingApi=inst.api;workingName=inst.name;
-      backendState('piped','ok',Date.now()-t0,inst.name+' in use');
-      diag('Piped '+inst.name+' OK '+(Date.now()-t0)+'ms');
+      /* v2.7: a search ping is NOT proof streams work — say so in the
+         detail; the real /streams probe in probeBackends() overrides
+         this with 'streams OK' or 'streams HTTP 500'. */
+      backendState('piped','ok',Date.now()-t0,inst.name+' search OK — streams untested');
+      diag('Piped '+inst.name+' search OK '+(Date.now()-t0)+'ms');
       return{data,api:inst.api,name:inst.name};
-    }).catch(e=>{const m=inst.name+': '+(e.message||e);lastNetErrors.push(m);diag('Piped '+m);throw e;});
+    }).catch(e=>{const m=inst.name+': '+(e.message||e);lastNetErrors.push(m);diag('Piped '+m);
+      if(/HTTP 500/.test(m))blacklistPiped(inst.name,'HTTP 500 on '+path);
+      throw e;});
   });
   try{return await Promise.any(attempts);}
   catch(e){backendState('piped','down',null,lastNetErrors.join(' | '));throw new Error('Piped failed — '+lastNetErrors.join(' | '));}
@@ -788,10 +812,14 @@ async function invCandidates(videoId){
     const aud=(st.adaptiveFormats||[]).filter(a=>(a.type||'').startsWith('audio')&&a.url);
     const a140=aud.find(a=>String(a.itag)==='140');
     const a251=aud.find(a=>String(a.itag)==='251');
-    if(a140)list.push({url:a140.url,kind:'Invidious · audio itag 140',backend:inst.name,shape:'inv-140'});
-    if(a251)list.push({url:a251.url,kind:'Invidious · audio itag 251',backend:inst.name,shape:'inv-251'});
-    (st.formatStreams||[]).filter(f=>f.url).forEach(f=>list.push({url:f.url,kind:'Invidious · progressive itag '+f.itag,backend:inst.name,shape:'inv-'+f.itag}));
-    aud.filter(a=>a!==a140&&a!==a251).sort((a,b)=>(b.bitrate||0)-(a.bitrate||0)).slice(0,1).forEach(a=>list.push({url:a.url,kind:'Invidious · audio itag '+a.itag,backend:inst.name,shape:'inv-'+a.itag}));
+    /* v2.7: prefer Invidious's PROXIED stream URL (local=true) — the raw
+       googlevideo.com URL is IP-locked to the Invidious server and 403s
+       in ExoPlayer on mobile (code 2004). Raw URL stays as fallback. */
+    const proxied=(a)=>a?inst.api+'/latest_version?id='+videoId+'&itag='+a.itag+'&local=true':null;
+    if(a140){list.push({url:proxied(a140),kind:'Invidious · audio itag 140 (proxied)',backend:inst.name,shape:'inv-140p'});list.push({url:a140.url,kind:'Invidious · audio itag 140',backend:inst.name,shape:'inv-140'});}
+    if(a251){list.push({url:proxied(a251),kind:'Invidious · audio itag 251 (proxied)',backend:inst.name,shape:'inv-251p'});list.push({url:a251.url,kind:'Invidious · audio itag 251',backend:inst.name,shape:'inv-251'});}
+    (st.formatStreams||[]).filter(f=>f.url).forEach(f=>{list.push({url:inst.api+'/latest_version?id='+videoId+'&itag='+f.itag+'&local=true',kind:'Invidious · progressive itag '+f.itag+' (proxied)',backend:inst.name,shape:'inv-'+f.itag+'p'});list.push({url:f.url,kind:'Invidious · progressive itag '+f.itag,backend:inst.name,shape:'inv-'+f.itag});});
+    aud.filter(a=>a!==a140&&a!==a251).sort((a,b)=>(b.bitrate||0)-(a.bitrate||0)).slice(0,1).forEach(a=>{list.push({url:proxied(a),kind:'Invidious · audio itag '+a.itag+' (proxied)',backend:inst.name,shape:'inv-'+a.itag+'p'});list.push({url:a.url,kind:'Invidious · audio itag '+a.itag,backend:inst.name,shape:'inv-'+a.itag});});
     if(st.hlsUrl)list.push({url:st.hlsUrl,kind:'Invidious · HLS',backend:inst.name,shape:'inv-hls'});
     const recommended=(st.recommendedVideos||[]).map(r=>({videoId:r.videoId,title:r.title||'Unknown title',uploader:r.author||'Unknown artist',views:r.viewCount,duration:r.lengthSeconds,thumbnail:(r.videoThumbnails||[]).find(t=>t.quality==='medium')?.url||(r.videoThumbnails||[])[0]?.url||'',src:'Invidious'})).filter(t=>t.videoId);
     return{list,recommended};
@@ -822,11 +850,12 @@ const IT_CLIENTS={
   WEB_REMIX:{clientName:'WEB_REMIX',clientVersion:'1.20250407.01.00',clientNameHeader:'67',ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'},
   ANDROID_MUSIC:{clientName:'ANDROID_MUSIC',clientVersion:'6.42.55',clientNameHeader:'71',ua:'com.google.android.apps.youtube.music/6.42.55 (Linux; U; Android 13; Pixel 7) gzip'},
   ANDROID:{clientName:'ANDROID',clientVersion:'19.29.1',clientNameHeader:'3',ua:'com.google.android.youtube/19.29.1 (Linux; U; Android 11) gzip'},
-  ANDROID_VR:{clientName:'ANDROID_VR',clientVersion:'1.56.40',clientNameHeader:'54',ua:'com.google.android.apps.youtube.vr/1.56.40 (Linux; U; Android 13; Pixel 7) gzip'},
+  ANDROID_VR:{clientName:'ANDROID_VR',clientVersion:'1.60.19',clientNameHeader:'28',ua:'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',deviceMake:'Oculus',deviceModel:'Quest 3',osName:'Android',osVersion:'12L',androidSdkVersion:32},
+  TVHTML5_SIMPLY_EMBEDDED_PLAYER:{clientName:'TVHTML5_SIMPLY_EMBEDDED_PLAYER',clientVersion:'2.0',clientNameHeader:'85',ua:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'},
   IOS:{clientName:'IOS',clientVersion:'19.29.1',clientNameHeader:'5',ua:'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)'}
 };
 let lastInnerTube={tried:false,ok:false,client:'',detail:''};
-function itContext(client){return{context:{client:{clientName:client.clientName,clientVersion:client.clientVersion,hl:'en',gl:'US',platform:'DESKTOP'}}}}
+function itContext(client){const c={clientName:client.clientName,clientVersion:client.clientVersion,hl:'en',gl:'US',platform:client.clientName==='WEB_REMIX'?'DESKTOP':'MOBILE'};if(client.deviceMake)c.deviceMake=client.deviceMake;if(client.deviceModel)c.deviceModel=client.deviceModel;if(client.osName)c.osName=client.osName;if(client.osVersion)c.osVersion=client.osVersion;if(client.androidSdkVersion)c.androidSdkVersion=client.androidSdkVersion;return{context:{client:c}};}
 /* v2.2: InnerTube web calls used to try 3 hosts ONE BY ONE (8s each) and
    2-3 clients ONE BY ONE — up to 48s for a search, 72s for a stream, all
    BEFORE Piped was even tried. On a phone where music.youtube.com is slow
@@ -906,10 +935,14 @@ async function innerTubeSearchWeb(q){
 async function innerTubePlayerWeb(videoId){
   lastInnerTube={tried:true,ok:false,client:'',detail:''};
   backendState('innertube','checking',null,'resolving stream…');
-  /* v2.5 ladder: ANDROID_VR first (direct unencrypted 251/140 most reliably),
-     then IOS, then ANDROID_MUSIC, ANDROID. WEB_REMIX is out: most likely SABR-only. */
-  const attempts=['ANDROID_VR','IOS','ANDROID_MUSIC','ANDROID'].map(async name=>{
-    const res=await innerTubePost('player',{videoId,contentCheckOk:true,racyCheckOk:true,playbackContext:{contentPlaybackContext:{html5Preference:'HTML5_PREF_WANTS',signatureTimestamp:20110}}},IT_CLIENTS[name],5000);
+  /* v2.7 ladder: ANDROID_VR 1.60.19 (exact Oculus payload) first, then
+     TVHTML5_SIMPLY_EMBEDDED_PLAYER, IOS, ANDROID_MUSIC. The plain
+     ANDROID client is OUT — Diagnostics proved it returns HTTP 400 /
+     LOGIN_REQUIRED. WEB_REMIX is out: most likely SABR-only. */
+  const attempts=['ANDROID_VR','TVHTML5_SIMPLY_EMBEDDED_PLAYER','IOS','ANDROID_MUSIC'].map(async name=>{
+    const body={videoId,contentCheckOk:true,racyCheckOk:true,playbackContext:{contentPlaybackContext:{html5Preference:'HTML5_PREF_WANTS',signatureTimestamp:20110}}};
+    if(name==='TVHTML5_SIMPLY_EMBEDDED_PLAYER')body.thirdParty={embedUrl:'https://www.youtube.com/'};
+    const res=await innerTubePost('player',body,IT_CLIENTS[name],5000);
     const picked=itPickAudio(res,name);
     if(!picked.url)throw new Error(name+': '+(picked.playabilityStatus||'')+' '+(picked.error||''));
     return picked;
@@ -1215,7 +1248,8 @@ function setPlayIcons(playing){$('#miniPlayIco').innerHTML=playing?pauseIco:play
    song was dead. Shapes: audioStreams (best first), itag 18/22 progressive,
    HLS. */
 async function pipedCandidates(videoId){
-  const jobs=orderedInstances().map(async inst=>{
+  const insts=liveInstances();
+  const jobs=insts.map(async inst=>{
     const st=await fetchJSON(inst.api+'/streams/'+videoId,15000);
     const list=[];
     (st.audioStreams||[]).filter(a=>a.url).sort((a,b)=>(b.bitrate||0)-(a.bitrate||0)).forEach(a=>list.push({url:a.url,kind:'Piped · audio '+(a.format||a.mimeType||''),backend:inst.name,shape:'piped-audio'}));
@@ -1228,9 +1262,11 @@ async function pipedCandidates(videoId){
   const results=await Promise.allSettled(jobs);
   const out=[];let related=[];
   results.forEach((r,i)=>{
+    const inst=insts[i];
     if(r.status==='fulfilled'){out.push(...r.value.list);related.push(...r.value.related);
-      if(r.value.list.length){workingApi=orderedInstances()[i].api;workingName=orderedInstances()[i].name;setInstLabel(true,workingName);}}
-    else{const m='Piped '+orderedInstances()[i].name+': '+(r.reason.message||r.reason);lastNetErrors.push(m);diag(m);}
+      if(r.value.list.length){workingApi=inst.api;workingName=inst.name;setInstLabel(true,workingName);}}
+    else{const m='Piped '+inst.name+': '+(r.reason.message||r.reason);lastNetErrors.push(m);diag(m);
+      if(/HTTP 500/.test(m))blacklistPiped(inst.name,'HTTP 500 on /streams/'+videoId);}
   });
   return{candidates:out,related};
 }
@@ -1260,7 +1296,7 @@ async function resolveStreamCandidates(videoId){
   const irec=ir.status==='fulfilled'?ir.value.recommended:[];
   if(pr.status==='rejected')lastStreamErrors.push('Piped: '+(pr.reason.message||pr.reason));
   if(ir.status==='rejected')lastStreamErrors.push('Invidious: '+(ir.reason.message||ir.reason));
-  const rank=s=>{if(s&&s.startsWith('it-'))return -1;return({'piped-audio':0,'piped-18':1,'piped-22':1,'inv-140':2,'inv-251':3,'inv-18':4,'inv-22':4,'piped-hls':5,'inv-hls':6}[s]??7);};
+  const rank=s=>{if(s&&s.startsWith('it-'))return -1;return({'piped-audio':0,'piped-18':1,'piped-22':1,'inv-140p':2,'inv-140':2,'inv-251p':3,'inv-251':3,'inv-18p':4,'inv-18':4,'inv-22p':4,'inv-22':4,'piped-hls':5,'inv-hls':6}[s]??7);};
   const seen=new Set();
   const all=itCand?[itCand,...pc,...ic]:[...pc,...ic];
   const cands=all.sort((a,b)=>rank(a.shape)-rank(b.shape)).filter(c=>{if(seen.has(c.url))return false;seen.add(c.url);return true;});
@@ -1811,6 +1847,16 @@ function cleanArtistForLfm(s){
   s=String(s||'').replace(/\s*-\s*Topic$/i,'').replace(/\s*(?:feat\.?|ft\.?)\s+.*/i,'').trim();
   return s;
 }
+/* v2.7: alternate-upload retry query — "<cleanTitle> <artist> audio"
+   ONLY. YouTube titles often carry "• Album Name • 3:25" style junk
+   (and "• 13:18" timestamps); searching with it finds nothing. Strip
+   every • segment and every mm:ss timestamp before the search. */
+function cleanRetryQuery(title,artist){
+  let t=cleanTitleForLfm(title);
+  t=t.split('•')[0].replace(/\b\d{1,3}:\d{2}(?::\d{2})?\b/g,'').replace(/\s+/g,' ').trim();
+  let a=cleanArtistForLfm(artist).split('•')[0].replace(/\b\d{1,3}:\d{2}(?::\d{2})?\b/g,'').replace(/\s+/g,' ').trim();
+  return (t+' '+a+' official audio').replace(/\s+/g,' ').trim();
+}
 async function fetchSimilar(t){
   const id=vidOf(t);if(!id)return[];
   if(similarCache[id])return similarCache[id];
@@ -1913,7 +1959,7 @@ async function renderSimilar(){
    (InnerTube, then Piped, then Invidious) without playing, so radio and
    the Up Next prefetch can reuse it. */
 async function resolveSimilarTrack(t){
-  const q=cleanTitleForLfm(t.title)+' '+cleanArtistForLfm(t.uploader)+' official audio';
+  const q=cleanRetryQuery(t.title,t.uploader);
   try{
     const it=await searchInnerTubeAny(q);
     if(it.tracks&&it.tracks.length){const best=preferOfficial(it.tracks,'')[0]||it.tracks[0];return{...best,src:'Last.fm'};}
@@ -2029,14 +2075,35 @@ async function probeBackends(){
       }catch(e){backendState('innertube','down',Date.now()-s,classifyNetError(e));diag('InnerTube FAIL: '+classifyNetError(e));}
     })(),
     (async()=>{
+      /* v2.7: a search ping is NOT a stream probe — Piped passed the
+         ping at 28ms and then 500d on /streams. Probe a REAL song
+         (Rick Astley, dQw4w9WgXcQ) end to end: search, then /streams
+         must return audioStreams. A 500 blacklists the instance. */
       const s=Date.now();
-      try{await piped('/search?q=test&filter=music_songs');diag('Piped OK ('+(Date.now()-s)+'ms)');}
-      catch(e){diag('Piped FAIL: '+classifyNetError(e));}
+      try{
+        const r=await piped('/search?q=test&filter=music_songs');
+        const st=await fetchJSON(r.api+'/streams/dQw4w9WgXcQ',15000);
+        if(!(st.audioStreams||[]).some(a=>a.url))throw new Error(r.name+': /streams returned no audio stream');
+        backendState('piped','ok',Date.now()-s,r.name+' streams OK');
+        diag('Piped streams OK ('+(Date.now()-s)+'ms) via '+r.name);
+      }catch(e){
+        const m=classifyNetError(e);
+        if(/HTTP 500/.test(String(e.message||e)))blacklistPiped('Piped instance','HTTP 500 on /streams');
+        backendState('piped','down',Date.now()-s,m);
+        diag('Piped streams FAIL: '+m);
+      }
     })(),
     (async()=>{
+      /* v2.7: same for Invidious — search is not enough; /videos must
+         return audio formats with real URLs. */
       const s=Date.now();
-      try{await invSearch('test');diag('Invidious OK ('+(Date.now()-s)+'ms)');}
-      catch(e){diag('Invidious FAIL: '+classifyNetError(e));}
+      try{
+        await invSearch('test');
+        const st=await fetchJSON(INV.api+'/api/v1/videos/dQw4w9WgXcQ',15000);
+        if(!(st.adaptiveFormats||[]).some(a=>a.url))throw new Error('Invidious: /videos returned no audio format');
+        backendState('invidious','ok',Date.now()-s,INV.name+' streams OK');
+        diag('Invidious streams OK ('+(Date.now()-s)+'ms)');
+      }catch(e){const m=classifyNetError(e);backendState('invidious','down',Date.now()-s,m);diag('Invidious streams FAIL: '+m);}
     })(),
   ];
   await Promise.allSettled(jobs);
