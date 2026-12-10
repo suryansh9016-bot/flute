@@ -1,1 +1,1 @@
-{"apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk", "notes": "Add new playlist button in Playlists tab; remove from playlist in song menu; playlist picker toggles + recent first; played songs first in search; Search Recents capped at 15", "versionCode": 39, "versionName": "1.8.21"}
+{"apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk", "notes": "Playlist plays only playlist songs; removed songs vanish instantly; mini-player returns after dismiss; sign-in stays; crash fix", "versionCode": 40, "versionName": "1.8.22"}
