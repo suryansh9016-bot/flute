@@ -1,1 +1,6 @@
-{"apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk", "notes": "v1.9.45: cover swipe always prev/next, playlist Add recently played/Add new song with search + multi-select", "versionCode": 43, "versionName": "1.8.25"}
+{
+  "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
+  "notes": "v1.9.45 + APK 1.8.26: updater stale-APK guard, notification heart, notification next/prev wrap",
+  "versionCode": 44,
+  "versionName": "1.8.26"
+}
