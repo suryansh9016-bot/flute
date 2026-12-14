@@ -15,7 +15,12 @@ const CACHE_NAME = 'flute-msc-v2';
 const SHELL_URLS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => {}));
+  // v1.9.44: cache each shell URL individually — addAll rejects
+  // as a whole if ONE url fails, leaving NO shell cached, so an
+  // offline open fell through to the raw Android error page.
+  e.waitUntil(caches.open(CACHE_NAME).then((cache) =>
+    Promise.all(SHELL_URLS.map((u) => cache.add(u).catch(() => {})))
+  ).catch(() => {}));
   self.skipWaiting();
 });
 
@@ -44,7 +49,10 @@ self.addEventListener('fetch', (e) => {
           caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy)).catch(() => {});
         }
         return res;
-      }).catch(() => caches.match('./index.html'))
+      }).catch(async () =>
+        (await caches.match('./index.html', { ignoreSearch: true }))
+        || (await caches.match('./', { ignoreSearch: true }))
+        || new Response('<!doctype html><title>Flute</title><body style="background:#000;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h1>You\'re offline</h1><p style="color:#9ca3af">Connect to the internet and reopen Flute.</p></div></body>', { headers: { 'Content-Type': 'text/html' } }))
     );
     return;
   }
