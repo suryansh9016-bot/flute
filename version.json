@@ -1,6 +1,1 @@
-{
-  "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
-  "notes": "v1.9.50 + APK 1.8.30: audit fixes playback/notification/playlist + crash",
-  "versionCode": 48,
-  "versionName": "1.8.30"
-}
+{"apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk", "notes": "v1.9.51: recently played 14 days, playing-from, title sheet, add bundles/search", "versionCode": 48, "versionName": "1.8.30"}
