@@ -1,1 +1,6 @@
-{"apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk", "notes": "v1.9.49: iTunes metadata title-match guard", "versionCode": 47, "versionName": "1.8.29"}
+{
+  "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
+  "notes": "v1.9.50 + APK 1.8.30: audit fixes playback/notification/playlist + crash",
+  "versionCode": 47,
+  "versionName": "1.8.29"
+}
