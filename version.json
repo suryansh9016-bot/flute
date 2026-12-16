@@ -1,6 +1,6 @@
 {
   "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
-  "notes": "APK 1.8.37: headphone buttons, faster song load, controls never off",
+  "notes": "v1.9.57 + APK 1.8.38: single MEDIA_BUTTON receiver, session fix",
   "versionCode": 55,
   "versionName": "1.8.37"
 }
