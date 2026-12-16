@@ -1,6 +1,1 @@
-{
-  "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
-  "notes": "v1.9.52 + APK 1.8.31: auto-download expiry, hold sheet, notif prev restart",
-  "versionCode": 49,
-  "versionName": "1.8.31"
-}
+{"apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk", "notes": "v1.9.53: Repeat 2 double-next, player plus always picker", "versionCode": 49, "versionName": "1.8.31"}
