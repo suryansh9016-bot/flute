@@ -35,6 +35,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   const sameOrigin = url.origin === self.location.origin;
   const isImage =
     e.request.destination === 'image' ||
