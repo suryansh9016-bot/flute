@@ -1,6 +1,6 @@
 {
   "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
-  "notes": "v1.9.55: diagnostics only for owner account",
+  "notes": "v1.9.56 + APK 1.8.33: notification Repeat-2 double Next, updater validation",
   "versionCode": 50,
   "versionName": "1.8.32"
 }
