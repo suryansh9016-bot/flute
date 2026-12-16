@@ -1,6 +1,6 @@
 {
   "apkUrl": "https://suryansh9016-bot.github.io/flute/flute-latest.apk",
-  "notes": "v1.9.56 + APK 1.8.33: notification Repeat-2 double Next, updater validation",
-  "versionCode": 50,
-  "versionName": "1.8.32"
+  "notes": "APK 1.8.34: lockscreen notification fix, notification Repeat-2 double Next, updater validation",
+  "versionCode": 52,
+  "versionName": "1.8.34"
 }
