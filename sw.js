@@ -11,7 +11,7 @@
    too. Limits: search and streaming still need the network, and
    only songs already downloaded play offline — the SW never caches
    search/stream APIs, so it can never serve stale results. */
-const CACHE_NAME = 'flute-msc-v2';
+const CACHE_NAME = 'flute-msc-v3'; // v3: flush shells that predate the updater gone-fix
 const SHELL_URLS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (e) => {
