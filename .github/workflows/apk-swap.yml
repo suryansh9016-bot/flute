@@ -14,12 +14,9 @@ jobs:
         run: |
           gh run download 50119279020 --repo suryansh9016-bot/flute-apk --name flute-apk --dir /tmp/art
           ls -lah /tmp/art
-          mkdir -p extracted
-          unzip -o /tmp/art/flute-apk.zip -d extracted
-          ls -lah extracted
-          sha256sum extracted/app-release.apk
-          cp extracted/app-release.apk flute-app-v1842.apk
-          cp extracted/app-release.apk flute-latest.apk
+          sha256sum /tmp/art/app-release.apk
+          cp /tmp/art/app-release.apk flute-app-v1842.apk
+          cp /tmp/art/app-release.apk flute-latest.apk
           sha256sum flute-app-v1842.apk flute-latest.apk
       - name: Update version.json
         run: |
