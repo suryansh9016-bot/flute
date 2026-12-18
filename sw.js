@@ -83,14 +83,19 @@ self.addEventListener('fetch', (e) => {
   // version.json must stay fresh or the in-app updater misses new
   // releases — network first, cache only as an offline fallback.
   if (url.pathname.endsWith('/version.json') || url.pathname.endsWith('/sw.js')) {
+    // Night bug 105: store under the query-stripped URL. Every
+    // updater check fetches version.json?t=<now> — caching under
+    // the full request URL grew the cache without bound, and the
+    // offline match with a fresh ?t= always missed.
+    const cleanUrl = `${url.origin}${url.pathname}`;
     e.respondWith(
       fetch(e.request).then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
+          caches.open(CACHE_NAME).then((c) => c.put(cleanUrl, copy)).catch(() => {});
         }
         return res;
-      }).catch(() => caches.match(e.request))
+      }).catch(() => caches.match(cleanUrl))
     );
     return;
   }
