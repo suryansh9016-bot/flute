@@ -1,0 +1,45 @@
+name: APK swap 1.8.48
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: flute-apk
+          repository: suryansh9016-bot/flute-apk
+          run-id: 50462942587
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/apk
+      - name: Swap APK and bump version.json
+        run: |
+          ls -la /tmp/apk
+          cp /tmp/apk/app-release.apk flute-app-v1848.apk
+          cp /tmp/apk/app-release.apk flute-latest.apk
+          python3 - <<'PY'
+          import json
+          with open('version.json') as f:
+              d = json.load(f)
+          d['versionCode'] = 66
+          d['versionName'] = '1.8.48'
+          with open('version.json', 'w') as f:
+              json.dump(d, f, indent=2)
+              f.write('\n')
+          PY
+          ls -la flute-app-v1848.apk flute-latest.apk
+          cat version.json
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flute-app-v1848.apk flute-latest.apk version.json
+          git commit -m "APK 1.8.48 (versionCode 66): add flute-app-v1848.apk, replace flute-latest.apk"
+          git push
