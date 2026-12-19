@@ -27,7 +27,7 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           echo "build_tools=$BT"
           "$BT/aapt2" dump badging /tmp/new.apk | head -5
-          "$BT/aapt2" dump badging /tmp/new.apk | grep -q "package: name='com.flute.app' versionCode='72' versionName='1.8.54'"
+          "$BT/aapt2" dump badging /tmp/new.apk | grep -q "package: name='com.flute.music' versionCode='72' versionName='1.8.54'"
           if "$BT/aapt2" dump badging /tmp/new.apk | grep -qi "application-debuggable"; then echo "DEBUGGABLE - NOT RELEASE"; exit 1; fi
           "$BT/apksigner" verify --verbose --print-certs /tmp/new.apk
           NEW=$("$BT/apksigner" verify --print-certs /tmp/new.apk | grep -i "SHA-256 digest" | head -1 | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
