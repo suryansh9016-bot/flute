@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: flute-release
+          name: flute-apk
           repository: suryansh9016-bot/flute-apk
           run-id: 50611723803
           github-token: ${{ secrets.GITHUB_TOKEN }}
