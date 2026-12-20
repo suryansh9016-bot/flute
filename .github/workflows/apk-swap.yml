@@ -1,0 +1,47 @@
+name: apk-swap
+on:
+  push:
+    paths: ['.github/workflows/apk-swap.yml']
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download release APK artifact
+        env:
+          GH_TOKEN: ${{ secrets.FLUTE_PAT }}
+        run: |
+          gh run download 50644368763 -R suryansh9016-bot/flute-apk -n flute-apk -D /tmp/art
+          ls -la /tmp/art
+      - name: Verify signing cert and version
+        run: |
+          NEW=$(ls /tmp/art/*.apk | head -1); echo "NEW=$NEW"
+          OLD=flute-app-v1858.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          echo "=== OLD cert ==="
+          "$BT/apksigner" verify --print-certs "$OLD" | grep -i 'SHA-256' | head -2
+          echo "=== NEW cert ==="
+          "$BT/apksigner" verify --print-certs "$NEW" | grep -i 'SHA-256' | head -2
+          CERT=$("$BT/apksigner" verify --print-certs "$NEW" | grep -i 'SHA-256 digest' | head -1 | grep -oiE '[0-9a-f]{64}' | head -1)
+          echo "CERT=$CERT"
+          case "$CERT" in ed9ba5a3*) echo CERT_OK;; *) echo CERT_MISMATCH; exit 1;; esac
+          "$BT/aapt" dump badging "$NEW" | head -3
+          "$BT/aapt" dump badging "$NEW" | grep -q "versionCode='77'"
+          "$BT/aapt" dump badging "$NEW" | grep -q "versionName='1.8.59'"
+          echo VERSION_OK
+          cp "$NEW" flute-app-v1859.apk
+          cp "$NEW" flute-latest.apk
+          ls -la *.apk
+          sed -i 's/"versionCode": [0-9]*/"versionCode": 77/' version.json
+          sed -i 's/"versionName": "[^"]*"/"versionName": "1.8.59"/' version.json
+          sed -i 's/APK 1.8.58/APK 1.8.59/' version.json
+          cat version.json
+      - name: Commit swap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flute-app-v1859.apk flute-latest.apk version.json
+          git commit -m "APK 1.8.59 (code77) - persistent notification wake renew"
+          git push
