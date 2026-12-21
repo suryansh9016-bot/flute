@@ -1,0 +1,46 @@
+name: apk-swap
+on:
+  push:
+    paths: ['.github/workflows/apk-swap.yml']
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download release APK from flute-apk run 144
+        run: gh run download 50736563595 -R suryansh9016-bot/flute-apk -n flute-apk -D /tmp/apk
+      - name: Verify cert + version, swap latest
+        run: |
+          set -euxo pipefail
+          ls -la /tmp/apk
+          NEW=$(ls /tmp/apk/*.apk | head -1)
+          OLD=flute-app-v1864.apk
+          AAPT=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -1)
+          APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$NEW" | grep -i "SHA-256 digest" > /tmp/cert-new.txt
+          "$APKSIGNER" verify --print-certs "$OLD" | grep -i "SHA-256 digest" > /tmp/cert-old.txt
+          cat /tmp/cert-new.txt /tmp/cert-old.txt
+          diff /tmp/cert-new.txt /tmp/cert-old.txt
+          "$AAPT" dump badging "$NEW" | head -5
+          "$AAPT" dump badging "$NEW" | grep -q "versionCode='83'"
+          "$AAPT" dump badging "$NEW" | grep -q "versionName='1.8.65'"
+          ls -lh "$NEW" "$OLD"
+          sha256sum "$NEW"
+          cp "$NEW" flute-app-v1865.apk
+          cp "$NEW" flute-latest.apk
+          sha256sum flute-app-v1865.apk flute-latest.apk
+          sed -i -E 's/"versionCode": [0-9]+/"versionCode": 83/' version.json
+          sed -i -E 's/"versionName": "[^"]+"/"versionName": "1.8.65"/' version.json
+          sed -i 's/APK 1.8.64/APK 1.8.65/' version.json
+          cat version.json
+          grep -q '"versionCode": 83' version.json
+          grep -q '"versionName": "1.8.65"' version.json
+          git config user.name "suryansh9016-bot"
+          git config user.email "suryansh9016-bot@users.noreply.github.com"
+          git add flute-latest.apk flute-app-v1865.apk version.json
+          git commit -m "APK 1.8.65 (code83)"
+          git push
