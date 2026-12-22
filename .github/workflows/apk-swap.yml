@@ -5,31 +5,33 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 jobs:
   swap:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download and verify release APK, swap files
+      - name: Swap APK 1.8.73 code91 from 25305f2
         env:
-          PAT: ${{ secrets.FLUTE_PAT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          API=https://api.github.com/repos/suryansh9016-bot/flute-apk
-          AUTH="Authorization: Bearer $PAT"
-          RUN_ID=51010266396
-          curl -fsSL -H "$AUTH" "$API/actions/runs/$RUN_ID" -o run.json
-          echo "head=$(jq -r .head_sha run.json) status=$(jq -r .status run.json) conclusion=$(jq -r .conclusion run.json)"
-          test "$(jq -r .head_sha run.json)" = "ec690aa3a7a5c2e1b0d9f8a7c6b5a4938271605f" || jq -r .head_sha run.json | grep -q '^ec690aa'
-          test "$(jq -r .conclusion run.json)" = "success"
-          curl -fsSL -H "$AUTH" "$API/actions/runs/$RUN_ID/artifacts" -o arts.json
-          jq -r '.artifacts[] | "\(.name) \(.id) \(.size_in_bytes)"' arts.json
-          AID=$(jq -r '.artifacts[] | select(.name=="flute-apk") | .id' arts.json | head -1)
+          set -euxo pipefail
+          for i in $(seq 1 40); do
+            gh api repos/suryansh9016-bot/flute-apk/actions/runs --jq '.workflow_runs[] | select(.head_sha | startswith("25305f2")) | "\(.id) \(.status) \(.conclusion) \(.head_sha)"' | head -1 | tee run.txt
+            if grep -q 'completed success' run.txt; then break; fi
+            if grep -q 'completed failure' run.txt; then echo BUILD_FAILED; exit 1; fi
+            sleep 20
+          done
+          grep -q 'completed success' run.txt
+          RID=$(awk '{print $1}' run.txt)
+          echo "RUN=$RID"
+          gh api repos/suryansh9016-bot/flute-apk/actions/runs/$RID/artifacts --jq '.artifacts[] | "\(.name) \(.id)"'
+          AID=$(gh api repos/suryansh9016-bot/flute-apk/actions/runs/$RID/artifacts --jq '.artifacts[] | select(.name=="flute-apk") | .id' | head -1)
           test -n "$AID"
-          curl -fsSL -H "$AUTH" "$API/actions/artifacts/$AID/zip" -o art.zip
-          mkdir -p art && unzip -o art.zip -d art
-          find art -name '*.apk' -exec ls -l {} \;
-          APK=$(find art -name 'app-release.apk' | head -1)
+          gh api repos/suryansh9016-bot/flute-apk/actions/artifacts/$AID/zip > art.zip
+          unzip -o art.zip
+          ls -l
+          APK=$(find . -maxdepth 2 -name 'app-release.apk' | head -1)
           test -n "$APK"
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
@@ -40,23 +42,23 @@ jobs:
           grep -q "versionName='1.8.73'" badging.txt
           cp "$APK" flute-latest.apk
           cp "$APK" flute-app-v1873.apk
+          ls -l flute-latest.apk flute-app-v1873.apk
+          sha256sum flute-latest.apk flute-app-v1873.apk
           python3 - <<'PY'
           import json
           d=json.load(open('version.json'))
           d['versionCode']=91
           d['versionName']='1.8.73'
-          d['apkUrl']='https://suryansh9016-bot.github.io/flute/flute-latest.apk'
+          d['apkUrl']='flute-latest.apk'
           d['apkFile']='flute-app-v1873.apk'
-          d['notes']='v1.9.104 + APK 1.8.73'
+          d['notes']='v1.9.105 + APK 1.8.73'
           json.dump(d,open('version.json','w'),indent=2)
           open('version.json','a').write('\n')
           print(d)
           PY
-          ls -l flute-latest.apk flute-app-v1873.apk
-          sha256sum flute-latest.apk flute-app-v1873.apk
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add flute-latest.apk flute-app-v1873.apk version.json
           git status --short
-          git commit -m 'Swap APK 1.8.73 code91 (ec690aa, d30a238 successor) + version.json v1.9.104'
+          git commit -m 'Swap APK 1.8.73 code91 (25305f2) + version.json v1.9.105'
           git push
