@@ -1,8 +1,8 @@
 {
   "apkUrl": "flute-latest.apk",
-  "notes": "v1.9.107 + APK 1.8.74",
-  "versionCode": 92,
-  "versionName": "1.8.74",
-  "apkFile": "flute-app-v1874.apk",
+  "notes": "v1.9.107 + APK 1.8.75",
+  "versionCode": 93,
+  "versionName": "1.8.75",
+  "apkFile": "flute-app-v1875.apk",
   "minSupportedVersion": 83
 }
