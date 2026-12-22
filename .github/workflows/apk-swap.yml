@@ -1,0 +1,48 @@
+name: apk-swap
+on:
+  push:
+    paths: [".github/workflows/apk-swap.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swap APK from flute-apk latest successful run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: "1.8.76"
+          CODE: "94"
+          NOTES: "v1.9.108 + APK 1.8.76"
+        run: |
+          set -euo pipefail
+          RUN_ID=$(gh run list --repo suryansh9016-bot/flute-apk --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "run=$RUN_ID"
+          rm -rf /tmp/art && mkdir -p /tmp/art
+          gh run download "$RUN_ID" --repo suryansh9016-bot/flute-apk --name flute-apk --dir /tmp/art
+          find /tmp/art -type f -ls
+          APK=$(find /tmp/art -name '*.apk' | head -1)
+          test -n "$APK"
+          VERND=$(echo "$VER" | tr -d .)
+          cp "$APK" "flute-app-v${VERND}.apk"
+          cp "$APK" flute-latest.apk
+          python3 - <<'PY'
+          import json, os
+          d=json.load(open('version.json'))
+          ver=os.environ['VER']; code=int(os.environ['CODE'])
+          d['apkFile']=f"flute-app-v{ver.replace('.','')}.apk"
+          d['apkUrl']='flute-latest.apk'
+          d['notes']=os.environ['NOTES']
+          d['versionCode']=code
+          d['versionName']=ver
+          json.dump(d, open('version.json','w'), sort_keys=True, separators=(',',':'))
+          print(open('version.json').read())
+          PY
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git rm -q .github/workflows/apk-swap.yml
+          git add "flute-app-v${VERND}.apk" flute-latest.apk version.json
+          git commit -m "APK $VER swap: version.json code$CODE notes $NOTES"
+          git push
