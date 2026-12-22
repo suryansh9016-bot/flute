@@ -1,0 +1,49 @@
+name: apk-swap
+on:
+  push:
+    paths: ['.github/workflows/apk-swap.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for flute-apk build and download APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in $(seq 1 40); do
+            gh api "repos/suryansh9016-bot/flute-apk/actions/runs?per_page=20" --jq '.workflow_runs[] | select(.head_sha | startswith("eaec037")) | "\(.id) \(.status) \(.conclusion)"' | head -1 > run.txt
+            cat run.txt
+            if grep -q "completed success" run.txt; then break; fi
+            if grep -q "completed failure" run.txt; then echo BUILD_FAILED; exit 1; fi
+            sleep 20
+          done
+          grep -q "completed success" run.txt
+          RUN_ID=$(awk '{print $1}' run.txt)
+          echo "run=$RUN_ID"
+          gh run download "$RUN_ID" -R suryansh9016-bot/flute-apk -n flute-apk -D /tmp/apkdir
+          ls -la /tmp/apkdir
+          cp /tmp/apkdir/app-release.apk flute-latest.apk
+          cp /tmp/apkdir/app-release.apk flute-app-v1875.apk
+          ls -la flute-latest.apk flute-app-v1875.apk
+      - name: Update version.json and commit
+        run: |
+          python3 - <<'PY'
+          import json
+          d=json.load(open('version.json'))
+          d['versionCode']=93
+          d['versionName']='1.8.75'
+          d['apkFile']='flute-app-v1875.apk'
+          d['notes']='v1.9.107 + APK 1.8.75'
+          json.dump(d,open('version.json','w'),indent=2)
+          print(d)
+          PY
+          cat version.json
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add flute-latest.apk flute-app-v1875.apk version.json
+          git commit -m "Swap APK 1.8.75 code93 (notes v1.9.107 + APK 1.8.75)" || echo nothing
+          git push
