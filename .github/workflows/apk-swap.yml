@@ -37,7 +37,8 @@ jobs:
           done
           test "$STATUS" = "completed"
           test "$CONCLUSION" = "success"
-          AID=$(gh api "repos/suryansh9016-bot/flute-apk/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name=="flute-apk-release") | .id')
+          gh api "repos/suryansh9016-bot/flute-apk/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | "\(.id) \(.name) \(.size_in_bytes)"'
+          AID=$(gh api "repos/suryansh9016-bot/flute-apk/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name=="flute-apk") | .id')
           echo "RELEASE artifact id: $AID"
           test -n "$AID"
           gh api "repos/suryansh9016-bot/flute-apk/actions/artifacts/$AID/zip" > /tmp/a.zip
