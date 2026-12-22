@@ -1,0 +1,64 @@
+name: apk-swap
+on:
+  push:
+    paths: ['.github/workflows/apk-swap.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swap APK 1.8.74 code92 from 5524aa9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          for i in $(seq 1 40); do
+            gh api repos/suryansh9016-bot/flute-apk/actions/runs --jq '.workflow_runs[] | select(.head_sha | startswith("5524aa9")) | "\(.id) \(.status) \(.conclusion) \(.head_sha)"' | head -1 | tee run.txt
+            if grep -q 'completed success' run.txt; then break; fi
+            if grep -q 'completed failure' run.txt; then echo BUILD_FAILED; exit 1; fi
+            sleep 20
+          done
+          grep -q 'completed success' run.txt
+          RID=$(awk '{print $1}' run.txt)
+          echo "RUN=$RID"
+          gh api repos/suryansh9016-bot/flute-apk/actions/runs/$RID/artifacts --jq '.artifacts[] | "\(.name) \(.id)"'
+          AID=$(gh api repos/suryansh9016-bot/flute-apk/actions/runs/$RID/artifacts --jq '.artifacts[] | select(.name=="flute-apk") | .id' | head -1)
+          test -n "$AID"
+          gh api repos/suryansh9016-bot/flute-apk/actions/artifacts/$AID/zip > art.zip
+          unzip -o art.zip
+          ls -l
+          APK=$(find . -maxdepth 2 -name 'app-release.apk' | head -1)
+          test -n "$APK"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
+          grep -qi 'ed9ba5a3' certs.txt
+          "$BT/aapt" dump badging "$APK" | head -3 | tee badging.txt
+          grep -q "name='com.flute.music'" badging.txt
+          grep -q "versionCode='92'" badging.txt
+          grep -q "versionName='1.8.74'" badging.txt
+          cp "$APK" flute-latest.apk
+          cp "$APK" flute-app-v1874.apk
+          ls -l flute-latest.apk flute-app-v1874.apk
+          sha256sum flute-latest.apk flute-app-v1874.apk
+          python3 - <<'PY'
+          import json
+          d=json.load(open('version.json'))
+          d['versionCode']=92
+          d['versionName']='1.8.74'
+          d['apkUrl']='flute-latest.apk'
+          d['apkFile']='flute-app-v1874.apk'
+          d['notes']='v1.9.106 + APK 1.8.74'
+          json.dump(d,open('version.json','w'),indent=2)
+          open('version.json','a').write('\n')
+          print(d)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add flute-latest.apk flute-app-v1874.apk version.json
+          git status --short
+          git commit -m 'Swap APK 1.8.74 code92 (5524aa9) + version.json v1.9.106'
+          git push
