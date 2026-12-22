@@ -1,9 +1,10 @@
-name: APK swap - make 1.8.69 live latest
+name: APK swap - make 1.8.70 live latest
 
 # Downloads the RELEASE artifact ("flute-apk" = app-release.apk) from the
-# latest successful Build APK run in suryansh9016-bot/flute-apk, verifies
-# version 1.8.69 / versionCode 87 and that the signing certificate matches
-# the currently live flute-latest.apk, then makes it the live latest here.
+# latest successful Build APK run in suryansh9016-bot/flute-apk (head
+# f260ff8), verifies package com.flute.music version 1.8.70 / versionCode 88
+# and that the signing certificate matches the currently live
+# flute-latest.apk, then makes it the live latest here.
 on:
   workflow_dispatch:
 
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   swap:
-    name: Swap live APK to 1.8.69 (code87)
+    name: Swap live APK to 1.8.70 (code88)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout flute (live site repo)
@@ -27,11 +28,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          RUN_ID="$(gh api "repos/suryansh9016-bot/flute-apk/actions/workflows/build-apk.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')"
+          RUN_JSON="$(gh api "repos/suryansh9016-bot/flute-apk/actions/workflows/build-apk.yml/runs?branch=main&status=success&per_page=1")"
+          RUN_ID="$(echo "$RUN_JSON" | jq -r '.workflow_runs[0].id')"
+          HEAD_SHA="$(echo "$RUN_JSON" | jq -r '.workflow_runs[0].head_sha')"
           echo "Latest successful flute-apk run id: $RUN_ID"
+          echo "Latest successful flute-apk head sha: $HEAD_SHA"
           test -n "$RUN_ID"
           test "$RUN_ID" != "null"
-          ARTIFACT_ID="$(gh api "repos/suryansh9016-bot/flute-apk/actions/runs/$RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "flute-apk" and .expired == false) | .id' | head -n 1)"
+          case "$HEAD_SHA" in
+            f260ff8*) ;;
+            *) echo "ERROR: latest successful flute-apk head $HEAD_SHA is not f260ff8, refusing to publish"; exit 1 ;;
+          esac
+          ARTIFACT_ID="$(gh api "repos/suryansh9016-bot/flute-apk/actions/runs/$RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="flute-apk" and .expired==false) | .id' | head -n 1)"
           echo "RELEASE artifact (flute-apk) id: $ARTIFACT_ID"
           test -n "$ARTIFACT_ID"
           gh api "repos/suryansh9016-bot/flute-apk/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/flute-apk.zip
@@ -43,7 +51,7 @@ jobs:
           ls -lh /tmp/app-release.apk
           sha256sum /tmp/app-release.apk
 
-      - name: Verify version 1.8.69/code87 and signing certificate
+      - name: Verify version 1.8.70/code88 and signing certificate
         run: |
           set -euo pipefail
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
@@ -51,8 +59,8 @@ jobs:
           BADGING="$("$BUILD_TOOLS/aapt" dump badging /tmp/app-release.apk | head -n 1)"
           echo "$BADGING"
           echo "$BADGING" | grep -F "name='com.flute.music'"
-          echo "$BADGING" | grep -F "versionCode='87'"
-          echo "$BADGING" | grep -F "versionName='1.8.69'"
+          echo "$BADGING" | grep -F "versionCode='88'"
+          echo "$BADGING" | grep -F "versionName='1.8.70'"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs /tmp/app-release.apk | tee /tmp/new-certs.txt
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs flute-latest.apk | tee /tmp/live-certs.txt
           if grep -qi "Android Debug" /tmp/new-certs.txt; then
@@ -65,29 +73,23 @@ jobs:
           echo "Live APK cert SHA-256: $LIVE_CERT"
           test -n "$NEW_CERT"
           test "$NEW_CERT" = "$LIVE_CERT"
-          echo "Certificate matches the currently live APK."
+          echo "Certificate matches live flute-latest.apk"
 
-      - name: Copy APK to live latest + versioned file and update version.json
+      - name: Publish APK 1.8.70 as live latest and push
         run: |
           set -euo pipefail
           cp /tmp/app-release.apk flute-latest.apk
-          cp /tmp/app-release.apk flute-app-v1869.apk
-          printf '%s\n' '{"apkUrl": "flute-latest.apk", "notes": "v1.9.99 + APK 1.8.69", "versionCode": 87, "versionName": "1.8.69"}' > version.json
+          cp /tmp/app-release.apk flute-app-v1870.apk
+          printf '%s\n' '{"apkUrl": "flute-latest.apk", "notes": "v1.9.100 + APK 1.8.70", "versionCode": 88, "versionName": "1.8.70"}' > version.json
           cat version.json
-          cmp flute-latest.apk flute-app-v1869.apk
-          sha256sum flute-latest.apk flute-app-v1869.apk
-          ls -lh flute-latest.apk flute-app-v1869.apk version.json
-
-      - name: Commit and push
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add flute-latest.apk flute-app-v1869.apk version.json
-          git status --short
+          ls -lh flute-latest.apk flute-app-v1870.apk
+          sha256sum flute-latest.apk flute-app-v1870.apk
+          git config user.name "suryansh9016-bot"
+          git config user.email "suryansh9016-bot@users.noreply.github.com"
+          git add flute-latest.apk flute-app-v1870.apk version.json
           if git diff --cached --quiet; then
-            echo "No changes to commit - 1.8.69 is already live."
+            echo "No changes to commit (already live)"
             exit 0
           fi
-          git commit -m "Flute APK 1.8.69 (code87) live latest + v1.9.99"
-          git push
+          git commit -m "Flute APK 1.8.70 (code88) live latest + v1.9.100"
+          git push origin HEAD:main
