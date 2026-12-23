@@ -1,0 +1,73 @@
+name: temp-swap1881
+on:
+  push:
+    paths: ['.github/workflows/temp-swap1881.yml']
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swap APK 1.8.81 and update version.json
+        run: |
+          set -euo pipefail
+          EXPECTED=72e4028e256ab0e5bd531e80a84b55d850aa84fb316afa0085dca8431f3fdef0
+          curl -fsSL -o /tmp/app-release.apk https://github.com/suryansh9016-bot/flute-apk/releases/download/temp-swap1881/app-release.apk
+          test "$(stat -c%s /tmp/app-release.apk)" = "11840933"
+          echo "$EXPECTED  /tmp/app-release.apk" | sha256sum -c -
+          cp /tmp/app-release.apk flute-latest.apk
+          cp /tmp/app-release.apk flute-app-v1881.apk
+          jq '.apkFile="flute-app-v1881.apk" | .versionCode=99 | .versionName="1.8.81" | .notes="v1.9.119 + APK 1.8.81" | .releaseNotes="v1.9.119 + APK 1.8.81"' version.json > /tmp/version.json
+          mv /tmp/version.json version.json
+          cat version.json
+          jq -e '.apkFile=="flute-app-v1881.apk" and .apkUrl=="https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-latest.apk" and .versionCode==99 and .versionName=="1.8.81" and .notes=="v1.9.119 + APK 1.8.81" and .releaseNotes=="v1.9.119 + APK 1.8.81"' version.json
+          sha256sum flute-latest.apk flute-app-v1881.apk
+          cmp flute-latest.apk flute-app-v1881.apk
+          rm .github/workflows/temp-swap1881.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flute-latest.apk flute-app-v1881.apk version.json .github/workflows/temp-swap1881.yml
+          git status --short
+          git commit -m "Swap APK 1.8.81 (versionCode 99)"
+          git push
+          echo "SWAP_COMMIT=$(git rev-parse HEAD)"
+      - name: Live byte-verify
+        run: |
+          set -uo pipefail
+          EXPECTED=72e4028e256ab0e5bd531e80a84b55d850aa84fb316afa0085dca8431f3fdef0
+          check() {
+            url="$1"
+            file=$(mktemp)
+            if curl -fsSL -o "$file" "${url}?cb=$(date +%s%N)"; then
+              size=$(stat -c%s "$file")
+              hash=$(sha256sum "$file" | cut -d' ' -f1)
+              echo "$url size=$size sha256=$hash"
+              rm -f "$file"
+              test "$size" = "11840933" && test "$hash" = "$EXPECTED"
+            else
+              echo "$url download failed"
+              rm -f "$file"
+              return 1
+            fi
+          }
+          check_version() {
+            url="$1"
+            body=$(curl -fsSL "${url}?cb=$(date +%s%N)") || return 1
+            echo "$url $body"
+            echo "$body" | jq -e '.versionCode==99 and .versionName=="1.8.81" and .apkFile=="flute-app-v1881.apk" and .notes=="v1.9.119 + APK 1.8.81" and .releaseNotes=="v1.9.119 + APK 1.8.81"' >/dev/null
+          }
+          for i in $(seq 1 36); do
+            echo "live check attempt $i"
+            ok=1
+            check https://suryansh9016-bot.github.io/flute/flute-latest.apk || ok=0
+            check https://suryansh9016-bot.github.io/flute/flute-app-v1881.apk || ok=0
+            check https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-latest.apk || ok=0
+            check https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-app-v1881.apk || ok=0
+            check_version https://suryansh9016-bot.github.io/flute/version.json || ok=0
+            check_version https://raw.githubusercontent.com/suryansh9016-bot/flute/main/version.json || ok=0
+            if [ "$ok" = "1" ]; then echo "LIVE_BYTE_VERIFY_OK"; exit 0; fi
+            sleep 10
+          done
+          echo "LIVE_BYTE_VERIFY_FAILED"
+          exit 1
