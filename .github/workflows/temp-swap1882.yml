@@ -1,0 +1,98 @@
+name: temp-swap1882
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release artifact and swap
+        env:
+          PAT: ${{ secrets.TEMP_SWAP1882_PAT }}
+        run: |
+          set -euo pipefail
+          RUN_JSON=$(curl -fsSL -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/runs/51344788060)
+          echo "$RUN_JSON" | jq '{id,head_sha,status,conclusion}'
+          test "$(echo "$RUN_JSON" | jq -r .head_sha)" = "eaed76ab964144e702bcaa9e9a3deead8a59faf0"
+          test "$(echo "$RUN_JSON" | jq -r .conclusion)" = "success"
+          ARTS=$(curl -fsSL -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/runs/51344788060/artifacts?per_page=100")
+          echo "$ARTS" | jq '.artifacts[] | {id,name,size_in_bytes,expired,digest}'
+          ART=$(echo "$ARTS" | jq -c '.artifacts[] | select(.name=="flute-apk")')
+          test -n "$ART"
+          test "$(echo "$ART" | jq -r .expired)" = "false"
+          AID=$(echo "$ART" | jq -r .id)
+          ADIGEST=$(echo "$ART" | jq -r .digest)
+          echo "ARTIFACT_ID=$AID"
+          echo "ARTIFACT_DIGEST=$ADIGEST"
+          test "$ADIGEST" = "sha256:9f0ad402248f462786d388b5f2a29990384fb7b2e85de9bd52ee65bdc944ed67"
+          curl -fsSL -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/artifacts/$AID/zip" -o /tmp/artifact.zip
+          echo "ZIP_SHA256=$(sha256sum /tmp/artifact.zip | cut -d' ' -f1)"
+          echo "ZIP_SIZE=$(stat -c%s /tmp/artifact.zip)"
+          test "$(sha256sum /tmp/artifact.zip | cut -d' ' -f1)" = "9f0ad402248f462786d388b5f2a29990384fb7b2e85de9bd52ee65bdc944ed67"
+          mkdir -p /tmp/art && unzip -o /tmp/artifact.zip -d /tmp/art
+          find /tmp/art -type f -exec ls -l {} \;
+          APK=$(find /tmp/art -name 'app-release.apk' | head -1)
+          test -n "$APK"
+          if find /tmp/art -iname '*debug*.apk' | grep -q .; then echo 'debug apk in release artifact'; exit 1; fi
+          BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/ | sort -V | tail -1)
+          echo "BUILD_TOOLS=$BT"
+          BADGING=$("$BT/aapt2" dump badging "$APK" | head -1)
+          echo "BADGING=$BADGING"
+          echo "$BADGING" | grep -q "name='com.flute.music'"
+          echo "$BADGING" | grep -q "versionCode='100'"
+          echo "$BADGING" | grep -q "versionName='1.8.82'"
+          CERTS=$("$BT/apksigner" verify --print-certs "$APK")
+          echo "$CERTS"
+          echo "$CERTS" | grep -qi "ed9ba5a382090555155800529245cbc699f26eea068068388e30af0783e33e49"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$APK")
+          echo "APK_SHA256=$SHA"
+          echo "APK_SIZE=$SIZE"
+          echo "$SHA" > /tmp/apk.sha
+          cp "$APK" flute-latest.apk
+          cp "$APK" flute-app-v1882.apk
+          cmp flute-latest.apk flute-app-v1882.apk
+          jq '.apkFile="flute-app-v1882.apk" | .notes="v1.9.122 + APK 1.8.82" | .releaseNotes="v1.9.122 + APK 1.8.82" | .versionCode=100 | .versionName="1.8.82"' version.json > /tmp/version.json
+          cat /tmp/version.json
+          jq -e '.apkFile=="flute-app-v1882.apk" and (.apkUrl|contains("flute-latest.apk")) and .versionCode==100 and .versionName=="1.8.82" and .notes=="v1.9.122 + APK 1.8.82" and .releaseNotes=="v1.9.122 + APK 1.8.82"' /tmp/version.json
+          cp /tmp/version.json version.json
+          rm -f .github/workflows/temp-swap1882.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flute-latest.apk flute-app-v1882.apk version.json .github/workflows/temp-swap1882.yml
+          git status --short
+          if git diff --cached --quiet; then echo "NO_CHANGES_ALREADY_SWAPPED"; else git commit -m "Swap Flute APK 1.8.82 (code 100)"; git push; fi
+          echo "HEAD=$(git rev-parse HEAD)"
+          {
+            echo "APK_SHA256=$SHA"
+            echo "APK_SIZE=$SIZE"
+            echo "BADGING=$BADGING"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Live byte verify
+        run: |
+          set -euo pipefail
+          SHA=$(cat /tmp/apk.sha)
+          echo "EXPECTED_SHA256=$SHA"
+          ok=0
+          for i in $(seq 1 40); do
+            CB=$(date +%s)-$i
+            echo "attempt $i"
+            if curl -fsSL "https://suryansh9016-bot.github.io/flute/version.json?cb=$CB" -o /tmp/live-version.json && jq -e '.apkFile=="flute-app-v1882.apk" and .versionCode==100 and .versionName=="1.8.82" and .notes=="v1.9.122 + APK 1.8.82"' /tmp/live-version.json >/dev/null; then
+              cat /tmp/live-version.json
+              curl -fsSL "https://raw.githubusercontent.com/suryansh9016-bot/flute/main/version.json?cb=$CB" -o /tmp/raw-version.json
+              jq -e '.versionCode==100 and .versionName=="1.8.82"' /tmp/raw-version.json >/dev/null
+              for u in "https://suryansh9016-bot.github.io/flute/flute-latest.apk?cb=$CB" "https://suryansh9016-bot.github.io/flute/flute-app-v1882.apk?cb=$CB" "https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-latest.apk?cb=$CB" "https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-app-v1882.apk?cb=$CB"; do
+                curl -fsSL "$u" -o /tmp/live.apk
+                LSHA=$(sha256sum /tmp/live.apk | cut -d' ' -f1)
+                LSIZE=$(stat -c%s /tmp/live.apk)
+                echo "LIVE $u sha256=$LSHA size=$LSIZE"
+                test "$LSHA" = "$SHA"
+              done
+              ok=1; break
+            fi
+            sleep 15
+          done
+          test "$ok" = "1"
+          echo "LIVE_BYTE_VERIFY_OK"
