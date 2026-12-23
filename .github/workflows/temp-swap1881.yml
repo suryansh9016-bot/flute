@@ -21,7 +21,7 @@ jobs:
           jq '.apkFile="flute-app-v1881.apk" | .versionCode=99 | .versionName="1.8.81" | .notes="v1.9.119 + APK 1.8.81" | .releaseNotes="v1.9.119 + APK 1.8.81"' version.json > /tmp/version.json
           mv /tmp/version.json version.json
           cat version.json
-          jq -e '.apkFile=="flute-app-v1881.apk" and .apkUrl=="https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-latest.apk" and .versionCode==99 and .versionName=="1.8.81" and .notes=="v1.9.119 + APK 1.8.81" and .releaseNotes=="v1.9.119 + APK 1.8.81"' version.json
+          jq -e '.apkFile=="flute-app-v1881.apk" and .apkUrl=="flute-latest.apk" and .versionCode==99 and .versionName=="1.8.81" and .notes=="v1.9.119 + APK 1.8.81" and .releaseNotes=="v1.9.119 + APK 1.8.81"' version.json
           sha256sum flute-latest.apk flute-app-v1881.apk
           cmp flute-latest.apk flute-app-v1881.apk
           rm .github/workflows/temp-swap1881.yml
@@ -55,7 +55,7 @@ jobs:
             url="$1"
             body=$(curl -fsSL "${url}?cb=$(date +%s%N)") || return 1
             echo "$url $body"
-            echo "$body" | jq -e '.versionCode==99 and .versionName=="1.8.81" and .apkFile=="flute-app-v1881.apk" and .notes=="v1.9.119 + APK 1.8.81" and .releaseNotes=="v1.9.119 + APK 1.8.81"' >/dev/null
+            echo "$body" | jq -e '.versionCode==99 and .versionName=="1.8.81" and .apkFile=="flute-app-v1881.apk" and .apkUrl=="flute-latest.apk" and .notes=="v1.9.119 + APK 1.8.81" and .releaseNotes=="v1.9.119 + APK 1.8.81"' >/dev/null
           }
           for i in $(seq 1 36); do
             echo "live check attempt $i"
