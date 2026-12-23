@@ -1,0 +1,85 @@
+name: temp-swap1879
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/temp-swap1879.yml'
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: flute-apk
+          repository: suryansh9016-bot/flute-apk
+          run-id: 51260768063
+          github-token: ${{ secrets.TEMP_SWAP_PAT }}
+          path: artifact
+      - name: Verify APK and swap files
+        run: |
+          set -euo pipefail
+          find artifact -type f -exec ls -l {} \;
+          APK=$(find artifact -name '*.apk' | head -n 1)
+          test -n "$APK"
+          case "$APK" in *debug*) echo "Refusing debug APK: $APK"; exit 1;; esac
+          echo "APK_FILE=$APK"
+          echo "APK_SIZE=$(stat -c%s "$APK")"
+          echo "APK_SHA256=$(sha256sum "$APK" | cut -d' ' -f1)"
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$AAPT" dump badging "$APK" | tee /tmp/badging.txt
+          grep -F "package: name='com.flute.music' versionCode='97' versionName='1.8.79'" /tmp/badging.txt
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          grep -i -F "ed9ba5a382090555155800529245cbc699f26eea068068388e30af0783e33e49" /tmp/certs.txt
+          cp "$APK" flute-latest.apk
+          cp "$APK" flute-app-v1879.apk
+          cmp flute-latest.apk flute-app-v1879.apk && echo "BYTE_IDENTICAL=yes"
+          sha256sum flute-latest.apk flute-app-v1879.apk
+          ls -l flute-latest.apk flute-app-v1879.apk
+          python3 - <<'PY'
+          import json
+          with open('version.json') as f:
+              data=json.load(f)
+          data['versionCode']=97
+          data['versionName']='1.8.79'
+          data['notes']='v1.9.111 + APK 1.8.79'
+          data['apkFile']='flute-app-v1879.apk'
+          with open('version.json','w') as f:
+              json.dump(data,f,indent=2)
+              f.write('\n')
+          print(json.dumps(data,indent=2))
+          PY
+          cat version.json
+      - name: Commit swap and remove temporary workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flute-latest.apk flute-app-v1879.apk version.json
+          git rm .github/workflows/temp-swap1879.yml
+          git status --short
+          git commit -m "Flute APK 1.8.79/code97 swap (v1.9.111 + APK 1.8.79)"
+          git push
+          echo "SWAP_COMMIT=$(git rev-parse HEAD)"
+      - name: Verify live site
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+            curl -fsSL "https://suryansh9016-bot.github.io/flute/version.json?cb=$i" -o /tmp/live-version.json || true
+            cat /tmp/live-version.json || true
+            if grep -q '"versionCode": 97' /tmp/live-version.json && grep -q '"versionName": "1.8.79"' /tmp/live-version.json; then break; fi
+            sleep 10
+          done
+          grep -q '"versionCode": 97' /tmp/live-version.json
+          grep -q '"versionName": "1.8.79"' /tmp/live-version.json
+          grep -q '"apkFile": "flute-app-v1879.apk"' /tmp/live-version.json
+          curl -fsSL "https://suryansh9016-bot.github.io/flute/flute-latest.apk" -o /tmp/live-latest.apk
+          curl -fsSL "https://suryansh9016-bot.github.io/flute/flute-app-v1879.apk" -o /tmp/live-v1879.apk
+          ls -l /tmp/live-latest.apk /tmp/live-v1879.apk
+          sha256sum /tmp/live-latest.apk /tmp/live-v1879.apk flute-latest.apk flute-app-v1879.apk
+          cmp /tmp/live-latest.apk /tmp/live-v1879.apk && echo "LIVE_BYTE_IDENTICAL=yes"
+          cmp /tmp/live-latest.apk flute-latest.apk && echo "LIVE_MATCHES_SWAP=yes"
