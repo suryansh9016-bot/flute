@@ -1,0 +1,80 @@
+name: temp-swap-1886
+on:
+  push:
+    paths:
+      - '.github/workflows/temp-swap-1886.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify release artifact, then swap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL='https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/artifacts/17778567794/zip'
+          if ! curl -fsSL -o /tmp/artifact.zip "$URL"; then
+            echo 'Unauthenticated artifact download failed; retrying with the workflow token (no PAT)'
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o /tmp/artifact.zip "$URL"
+          fi
+          echo '4f611e52f7f5dcf1e8f61bc0222fa932c7e00b0c9a6878ab41d4437dfc88f4e6  /tmp/artifact.zip' | sha256sum -c -
+          rm -rf /tmp/artifact && mkdir -p /tmp/artifact
+          unzip -o /tmp/artifact.zip -d /tmp/artifact
+          find /tmp/artifact -type f -printf '%s %p\n'
+          mapfile -t APKS < <(find /tmp/artifact -type f -name '*.apk' | sort)
+          test "${#APKS[@]}" -eq 1
+          APK="${APKS[0]}"
+          case "$APK" in *debug*) echo 'Debug APK refused'; exit 1;; esac
+          BT=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+          echo "build-tools: $BT"
+          BADGING=$("$BT/aapt" dump badging "$APK" | head -1)
+          echo "$BADGING"
+          echo "$BADGING" | grep -F "package: name='com.flute.music' versionCode='104' versionName='1.8.86'"
+          CERTS=$("$BT/apksigner" verify --print-certs "$APK")
+          echo "$CERTS"
+          SIGNER=$(echo "$CERTS" | grep -i 'SHA-256 digest' | head -1 | sed 's/.*: //' | tr -d ': \r' | tr 'A-F' 'a-f')
+          echo "signer: $SIGNER"
+          test "$SIGNER" = 'ed9ba5a382090555155800529245cbc699f26eea068068388e30af0783e33e49'
+          SIZE=$(stat -c%s "$APK")
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "APK size bytes: $SIZE"
+          echo "APK sha256: $SHA"
+          cp "$APK" flute-app-v1886.apk
+          cp "$APK" flute-latest.apk
+          cmp flute-app-v1886.apk flute-latest.apk
+          python3 - <<'PY'
+          import json
+          with open('version.json') as f:
+              d = json.load(f)
+          d['apkFile'] = 'flute-app-v1886.apk'
+          d['apkUrl'] = 'https://raw.githubusercontent.com/suryansh9016-bot/flute/main/flute-latest.apk'
+          for k in ('notes', 'releaseNotes'):
+              d[k] = d[k].replace('APK 1.8.85', 'APK 1.8.86')
+              assert d[k].startswith('v1.9.129 + APK 1.8.86'), (k, d[k])
+          d['versionCode'] = 104
+          d['versionName'] = '1.8.86'
+          with open('version.json', 'w') as f:
+              json.dump(d, f, indent=2)
+              f.write('\n')
+          print(json.dumps(d, indent=2))
+          PY
+          {
+            echo '## Flute APK 1.8.86 swap'
+            echo "- Source run: 51611611094, artifact: flute-apk (release, not debug)"
+            echo "- Package: com.flute.music, versionCode: 104, versionName: 1.8.86"
+            echo "- Signer SHA-256: $SIGNER"
+            echo "- APK size bytes: $SIZE"
+            echo "- APK sha256: $SHA"
+            echo '- flute-app-v1886.apk and flute-latest.apk are byte-identical (cmp passed)'
+          } >> "$GITHUB_STEP_SUMMARY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add flute-app-v1886.apk flute-latest.apk version.json
+          git status --short
+          git commit -m 'Swap APK to 1.8.86 (104)'
+          git push
+
