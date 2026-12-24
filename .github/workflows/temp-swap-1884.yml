@@ -24,7 +24,7 @@ jobs:
           "$AAPT" dump badging "$APK" | head -3
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.flute.music' versionCode='102' versionName='1.8.84'"
           "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
-          CERT=$(grep -i 'Signer #1 certificate SHA-256 digest' /tmp/certs.txt | awk '{print $NF}' | tr 'A-Z' 'a-z')
+          CERT=$(grep -i 'certificate SHA-256 digest' /tmp/certs.txt | awk '{print $NF}' | tr 'A-Z' 'a-z')
           echo "cert: $CERT"
           test "$CERT" = "ed9ba5a382090555155800529245cbc699f26eea068068388e30af0783e33e49"
           cp "$APK" flute-app-v1884.apk
