@@ -1,0 +1,73 @@
+name: temp-swap-1888
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download, verify and swap APK 1.8.88
+        env:
+          GH_TOKEN: ${{ secrets.FLUTE_PAT }}
+        run: |
+          set -euo pipefail
+          echo "=== BEFORE ==="
+          cat version.json
+          python3 -c "import json; d=json.load(open('version.json')); assert d['versionCode']==105 and d['versionName']=='1.8.87' and d['apkFile']=='flute-app-v1887.apk' and d['notes']=='v1.9.132 + APK 1.8.87', d; print('before OK', d)"
+          test -f flute-app-v1887.apk
+          test -f flute-latest.apk
+          test ! -e flute-app-v1888.apk
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/artifacts/17844760693/zip" -o /tmp/flute-apk.zip
+          echo "=== ZIP ==="
+          ls -l /tmp/flute-apk.zip
+          sha256sum /tmp/flute-apk.zip
+          echo "90870e5d16fe2fd7f287924b194b928c2f78daa7dd91cd33ab1f92f77214f8a6  /tmp/flute-apk.zip" | sha256sum -c -
+          unzip -l /tmp/flute-apk.zip
+          rm -rf /tmp/flute-apk-out && mkdir -p /tmp/flute-apk-out
+          unzip -o /tmp/flute-apk.zip -d /tmp/flute-apk-out
+          find /tmp/flute-apk-out -type f -exec ls -l {} \;
+          APK=$(find /tmp/flute-apk-out -name '*.apk' -type f | head -1)
+          test -n "$APK"
+          echo "APK=$APK"
+          ls -l "$APK"
+          sha256sum "$APK"
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          echo "apksigner=$APKSIGNER"
+          echo "aapt=$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/certs.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" /tmp/certs.txt
+          grep -qi "ed9ba5a382090555155800529245cbc699f26eea068068388e30af0783e33e49" /tmp/certs.txt
+          "$AAPT" dump badging "$APK" | head -5 | tee /tmp/badging.txt
+          grep -q "package: name='com.flute.music' versionCode='106' versionName='1.8.88'" /tmp/badging.txt
+          cp "$APK" flute-app-v1888.apk
+          cp "$APK" flute-latest.apk
+          cmp flute-app-v1888.apk flute-latest.apk
+          sha256sum flute-app-v1888.apk flute-latest.apk
+          ls -l flute-app-v1888.apk flute-latest.apk
+          python3 - <<'PY'
+          import json
+          d=json.load(open('version.json'))
+          d['versionCode']=106
+          d['versionName']='1.8.88'
+          d['apkFile']='flute-app-v1888.apk'
+          d['apkUrl']='./flute-app-v1888.apk'
+          d['notes']='v1.9.132 + APK 1.8.88'
+          assert d['apkUrl'].startswith('./')
+          with open('version.json','w') as f:
+              json.dump(d,f,indent=2)
+              f.write('\n')
+          print(d)
+          PY
+          echo "=== AFTER ==="
+          cat version.json
+          git config user.name "suryansh9016-bot"
+          git config user.email "suryansh9016-bot@users.noreply.github.com"
+          git add flute-app-v1888.apk flute-latest.apk version.json
+          git status --short
+          git commit -m "Swap APK to 1.8.88 (106), notes v1.9.132 + APK 1.8.88"
+          git push origin HEAD:main
+          echo "SWAP DONE"
