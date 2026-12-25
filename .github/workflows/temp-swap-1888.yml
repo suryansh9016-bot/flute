@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 jobs:
   swap:
     runs-on: ubuntu-latest
@@ -10,16 +11,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download, verify and swap APK 1.8.88
         env:
-          GH_TOKEN: ${{ secrets.FLUTE_PAT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           echo "=== BEFORE ==="
-          cat version.json
-          python3 -c "import json; d=json.load(open('version.json')); assert d['versionCode']==105 and d['versionName']=='1.8.87' and d['apkFile']=='flute-app-v1887.apk' and d['notes']=='v1.9.132 + APK 1.8.87', d; print('before OK', d)"
+          cat version.json; echo
+          python3 -c "import json; d=json.load(open('version.json')); assert d['versionCode']==105 and d['versionName']=='1.8.87' and d['apkFile']=='flute-app-v1887.apk' and d['apkUrl']=='flute-latest.apk' and d['notes']=='v1.9.132 + APK 1.8.87' and d['releaseNotes']=='v1.9.132 + APK 1.8.87', d; print('before OK', d)"
           test -f flute-app-v1887.apk
           test -f flute-latest.apk
           test ! -e flute-app-v1888.apk
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/artifacts/17844760693/zip" -o /tmp/flute-apk.zip
+          URL="https://api.github.com/repos/suryansh9016-bot/flute-apk/actions/artifacts/17844760693/zip"
+          curl -fsSL -H "Accept: application/vnd.github+json" "$URL" -o /tmp/flute-apk.zip || curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$URL" -o /tmp/flute-apk.zip
           echo "=== ZIP ==="
           ls -l /tmp/flute-apk.zip
           sha256sum /tmp/flute-apk.zip
@@ -54,16 +56,17 @@ jobs:
           d['versionCode']=106
           d['versionName']='1.8.88'
           d['apkFile']='flute-app-v1888.apk'
-          d['apkUrl']='./flute-app-v1888.apk'
+          d['apkUrl']='flute-latest.apk'
           d['notes']='v1.9.132 + APK 1.8.88'
-          assert d['apkUrl'].startswith('./')
+          d['releaseNotes']='v1.9.132 + APK 1.8.88'
+          assert not d['apkUrl'].startswith(('http://','https://','/'))
           with open('version.json','w') as f:
-              json.dump(d,f,indent=2)
+              json.dump(d,f,sort_keys=True,separators=(',',':'))
               f.write('\n')
           print(d)
           PY
           echo "=== AFTER ==="
-          cat version.json
+          cat version.json; echo
           git config user.name "suryansh9016-bot"
           git config user.email "suryansh9016-bot@users.noreply.github.com"
           git add flute-app-v1888.apk flute-latest.apk version.json
