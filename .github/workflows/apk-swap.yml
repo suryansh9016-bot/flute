@@ -24,7 +24,7 @@ jobs:
           AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | tail -1)
           echo "AAPT=$AAPT"
           $AAPT dump badging "$APK" | head -3
-          $AAPT dump badging "$APK" | grep -q "package: name='com.flute.music109' versionCode='109' versionName='1.8.91'"
+          $AAPT dump badging "$APK" | grep -q "package: name='com.flute.music' versionCode='109' versionName='1.8.91'"
           AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
           NEW=$($AS verify --print-certs "$APK" | grep -i 'SHA-256' | head -1)
           OLD=$($AS verify --print-certs flute-app-v1890.apk | grep -i 'SHA-256' | head -1)
