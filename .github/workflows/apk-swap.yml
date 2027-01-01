@@ -20,8 +20,8 @@ jobs:
       - name: Swap APK + bump version.json
         run: |
           ls -la dl
-          cp dl/flute-app-v1895.apk ./flute-app-v1895.apk
-          cp dl/flute-app-v1895.apk ./flute-latest.apk
+          cp dl/app-release.apk ./flute-app-v1895.apk
+          cp dl/app-release.apk ./flute-latest.apk
           python3 - <<'PY'
           import json
           v=json.load(open('version.json'))
