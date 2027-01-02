@@ -1,0 +1,51 @@
+name: APK swap
+on:
+  push:
+    paths: ['.github/workflows/apk-swap.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait build and download artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            RUN=$(gh api "repos/suryansh9016-bot/flute-apk/actions/runs?head_sha=3720eac292b91616624cbb65a24bc484daf10233&per_page=5" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null || echo "")
+            echo "try $i: $RUN"
+            set -- $RUN
+            if [ "${2:-}" = "completed" ]; then
+              if [ "${3:-}" != "success" ]; then echo "build failed"; exit 1; fi
+              gh run download "$1" --repo suryansh9016-bot/flute-apk --name flute-apk --dir apk-in
+              break
+            fi
+            sleep 20
+          done
+          ls -la apk-in
+      - name: Verify
+        run: |
+          set -euo pipefail
+          APK=$(ls apk-in/*.apk | head -1)
+          SIZE=$(stat -c %s "$APK"); test "$SIZE" -gt 3000000; test "$SIZE" -lt 6000000
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump badging "$APK" | grep -q "package: name='com.flute.music'"
+          "$BT/aapt" dump badging "$APK" | grep -q "versionCode='116'"
+          "$BT/aapt" dump badging "$APK" | grep -q "versionName='1.8.98'"
+          "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/c.txt
+          grep -qi ed9ba5a382090555155800529245cbc699f26eea068068388e30af0783e33e49 /tmp/c.txt
+          if grep -qi 'Android Debug' /tmp/c.txt; then exit 1; fi
+          cp "$APK" flute-app-v1898.apk; cp "$APK" flute-latest.apk; sha256sum flute-app-v1898.apk flute-latest.apk
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "github-actions[bot]@users.noreply.github.com"
+          python3 -c "import json; d=json.load(open('version.json')); d.update(versionCode=116,versionName='1.8.98',apkFile='flute-app-v1898.apk',apkUrl='flute-latest.apk',notes='v1.9.146 + APK 1.8.98',releaseNotes='v1.9.146 + APK 1.8.98'); open('version.json','w').write(json.dumps(d)+chr(10))"
+          cat version.json
+          git add flute-app-v1898.apk flute-latest.apk version.json
+          git commit -m "APK 1.8.98 code116 fix pack" || echo nothing
+          git push
